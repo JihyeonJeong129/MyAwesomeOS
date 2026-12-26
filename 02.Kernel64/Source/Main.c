@@ -8,6 +8,7 @@
 #include "Utility.h"
 #include "Task.h"
 #include "PIT.h"
+#include "DynamicMemory.h"
 
 void kPrintString(int iX, int iY, const char* pcString)
 {
@@ -57,6 +58,12 @@ void Main(void)
     kInitializeScheduler();
     kSetCursor(51, 17);
     kPrintf("PASS\n");
+    
+    kPrintf("Dynamic Memory Initialize.........................[    ]");
+    kInitializeDynamicMemory();
+    kSetCursor(51, 18);
+    kPrintf("PASS\n");
+     
     kInitializePIT(MSTOCOUNT(1), 1);
 
     kPrintf("Keyboard Activate and Queue Initialize............[    ]");
