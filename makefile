@@ -53,8 +53,16 @@ Disk.img: ImageMaker 00.BootLoader/BootLoader.bin 01.Kernel32 02.Kernel64
 	@echo "Disk.img creation complete."
 	@echo
 
-run: Disk.img
-	qemu-system-x86_64 -drive file=Disk.img,format=raw,if=floppy -display curses
+HDD.img:
+	@set -e; \
+	image=$$(mktemp "$@.XXXXXX"); \
+	trap 'rm -f "$$image"' EXIT; \
+	qemu-img create -f raw "$$image" 20M; \
+	mv -n "$$image" "$@"
+
+run: Disk.img HDD.img
+	qemu-system-x86_64 -drive file=Disk.img,format=raw,if=floppy \
+		-drive file=HDD.img,format=raw,if=ide,index=0 -boot order=a -display curses
 
 clean:
 	@echo

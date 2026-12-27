@@ -11,4 +11,6 @@ void kTimerHandler(int iVectorNumber);
 
 void kDeviceNotAvailableHandler(int iVectorNumber);
 
+void kHDDHandler(int iVectorNumber);
+
 #endif /*__INTERRUPTHANDLER_H__*/

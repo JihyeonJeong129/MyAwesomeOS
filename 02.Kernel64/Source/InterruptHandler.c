@@ -6,6 +6,7 @@
 #include "Task.h"
 #include "Descriptor.h"
 #include "AssemblyUtility.h"
+#include "HardDisk.h"
 
 void kCommonExceptionHandler(int iVectorNumber, QWORD qwErrorCode) {
     
@@ -154,4 +155,29 @@ void kDeviceNotAvailableHandler(int iVectorNumber) {
     }
 
     kSetLastFPUUsedTaskID(pstCurrentTask->qwID);
+}
+
+// Handle interrupts from either PATA channel
+void kHDDHandler(int iVectorNumber){
+    char vcBuffer[] = "[INT:  , ]";
+    static int g_iHDDInterruptCount = 0;
+
+    // Display the interrupt vector and counter
+    vcBuffer[5] = '0' + iVectorNumber / 10;
+    vcBuffer[6] = '0' + iVectorNumber % 10;
+
+    vcBuffer[8] = '0' + g_iHDDInterruptCount;
+    g_iHDDInterruptCount = (g_iHDDInterruptCount + 1) % 10;
+    kPrintStringXY(10, 0, vcBuffer);
+
+    // IRQ 14 is the primary PATA channel
+    if(iVectorNumber - PIC_IRQSTARTVECTOR == 14){
+        kSetHDDInterruptFlag(TRUE, TRUE);
+    }
+    // IRQ 15 is the secondary PATA channel
+    else{
+        kSetHDDInterruptFlag(FALSE, TRUE);
+    }
+    // Acknowledge the interrupt to the PIC
+    kSendEOIToPIC(iVectorNumber - PIC_IRQSTARTVECTOR);
 }

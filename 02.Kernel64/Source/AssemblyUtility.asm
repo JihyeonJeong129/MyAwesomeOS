@@ -2,7 +2,7 @@
 
 SECTION .text
 
-global kInPortByte, kOutPortByte
+global kInPortByte, kOutPortByte, kInPortWord, kOutPortWord
 
 ; Read 1 byte from port
 kInPortByte:
@@ -249,4 +249,29 @@ kSetTS:
 
 kClearTS:
     clts
+    ret
+
+
+; Read 2 bytes from the I/O port
+kInPortWord:
+    push rdx
+
+    mov rdx, rdi
+    mov rax, 0
+    in ax, dx
+
+    pop rdx
+    ret
+
+; Write 2 bytes to the I/O port
+kOutPortWord:
+    push rdx
+    push rax
+
+    mov rdx, rdi
+    mov rax, rsi
+    out dx, ax
+
+    pop rax
+    pop rdx
     ret

@@ -3,21 +3,19 @@
 SECTION .text
 
 extern kCommonExceptionHandler, kCommonInterruptHandler, kKeyboardHandler
-extern kTimerHandler
-extern kDeviceNotAvailableHandler
+extern kTimerHandler, kDeviceNotAvailableHandler, kHDDHandler
 
 global kISRDivideError, kISRDebug, kISRNMI, kISRBreakPoint, kISROverflow
 global kISRBoundRangeExceeded, kISRInvalidOpcode, kISRDeviceNotAvailable
 global kISRDoubleFault, kISRCoprocessorSegmentOverrun, kISRInvalidTSS
 global kISRSegmentNotPresent, kISRStackSegmentFault, kISRGeneralProtection
-global kISRPageFault, kISR15, kISRFPUError, kISRAlignmentCheck, kISRMackineCheck
-global kISRSIMDError, kISRETCInterrupt, kISRETCException
-global kISRNotUsed1, kISRNotUsed2, kISRMachineCheck
+global kISRPageFault, kISR15, kISRFPUError, kISRAlignmentCheck, kISRMachineCheck
+global kISRSIMDError, kISRETCException
 
 global kISRTimer, kISRKeyboard, kISRSlavePIC, kISRSerial1, kISRSerial2
 global kISRParallel1, kISRParallel2, kISRFloppy, kISRRTC, kISRReserved
-global kISRISRNotUsed1, kISRISRNotUsed2, kISRMouse, kISRCoprocessor
-global kISRHDD1, kISRHDD2, kISRTCInterrupt
+global kISRNotUsed1, kISRNotUsed2, kISRMouse, kISRCoprocessor
+global kISRHDD1, kISRHDD2, kISRETCInterrupt
 
 ; Macro which save context and change selector
 %macro KSAVECONTEXT 0
@@ -489,24 +487,22 @@ kISRCoprocessor:
     KLOADCONTEXT
     iretq
 
-; #46 HDD1 ISR
+; Primary PATA interrupt handler (vector 46)
 kISRHDD1:
     KSAVECONTEXT
 
-    ;call handler and insert exception num to handler
     mov rdi, 46
-    call kCommonExceptionHandler
+    call kHDDHandler
 
     KLOADCONTEXT
     iretq
 
-; #47 HDD2 ISR
+; Secondary PATA interrupt handler (vector 47)
 kISRHDD2:
     KSAVECONTEXT
 
-    ;call handler and insert exception num to handler
     mov rdi, 47
-    call kCommonExceptionHandler
+    call kHDDHandler
 
     KLOADCONTEXT
     iretq

@@ -9,6 +9,7 @@
 #include "Task.h"
 #include "PIT.h"
 #include "DynamicMemory.h"
+#include "HardDisk.h"
 
 void kPrintString(int iX, int iY, const char* pcString)
 {
@@ -23,74 +24,72 @@ void kPrintString(int iX, int iY, const char* pcString)
     }
 }
 
+// Fill the current boot status field and advance to the next line
+static void kPrintInitializationResult(BOOL bSuccess)
+{
+    int iX, iY;
+
+    kGetCursor(&iX, &iY);
+    kSetCursor(iX - (sizeof("    ]") - 1), iY);
+    kPrintf("%s]\n", bSuccess ? "PASS" : "FAIL");
+}
+
 void Main(void)
 {
-    char vcTemp[2] = {0, };
-    BYTE bFlag;
-    BYTE bTemp;
-    int i = 0;
-    KEYDATA stData;
+    BOOL bKeyboardReady;
 
+    kInitializeConsole(0, 13);
     kPrintf("Switch To IA-32e Mode Success~!!\n");
     kPrintf("IA-32e C Language Kernel Start....................[PASS]\n");
-    
-    kPrintString(0, 13, "GDT Initialize And Switch For IA-32e Mode ........[    ]");
+
+    kPrintf("GDT Initialize And Switch For IA-32e Mode ........[    ]");
     kInitializeGDTTablesAndTSS();
     kLoadGDTR(GDTR_STARTADDRESS);
-    kPrintString(51, 13, "PASS");
+    kPrintInitializationResult(TRUE);
 
-    kPrintString(0, 14, "TSS Segment Load..................................[    ]");
+    kPrintf("TSS Segment Load..................................[    ]");
     kLoadTR(GDT_TSSSEGMENT);
-    kPrintString(51, 14, "PASS");
+    kPrintInitializationResult(TRUE);
 
-    kPrintString(0, 15, "IDT Initialize....................................[    ]");
+    kPrintf("IDT Initialize....................................[    ]");
     kInitializeIDTTables();
     kLoadIDTR(IDTR_STARTADDRESS);
-    kPrintString(51, 15, "PASS");
+    kPrintInitializationResult(TRUE);
 
-    kSetCursor(0, 16);
-    kPrintf("Total RAM Size check.............. [                   ]");
+    kPrintf("Total RAM Size check.............. [");
     kCheckTotalRAMSize();
-    kSetCursor(36, 16);
-    kPrintf("PASS, Size = %d MB\n", kGetTotalRAMSize());
+    kPrintf("PASS, Size = %d MB]\n", kGetTotalRAMSize());
 
     kPrintf("TCB Pool And Scheduler Initialize.................[    ]");
     kInitializeScheduler();
-    kSetCursor(51, 17);
-    kPrintf("PASS\n");
-    
+    kPrintInitializationResult(TRUE);
+
     kPrintf("Dynamic Memory Initialize.........................[    ]");
     kInitializeDynamicMemory();
-    kSetCursor(51, 18);
-    kPrintf("PASS\n");
-     
+    kPrintInitializationResult(TRUE);
+
     kInitializePIT(MSTOCOUNT(1), 1);
 
     kPrintf("Keyboard Activate and Queue Initialize............[    ]");
-
-    // Activate the keyboard
-    if (kInitializeKeyboard() == TRUE)
+    bKeyboardReady = kInitializeKeyboard();
+    kPrintInitializationResult(bKeyboardReady);
+    if (bKeyboardReady == FALSE)
     {
-        kSetCursor(51, 18);
-        kPrintf("PASS\n");
-        kChangeKeyboardLED(FALSE, FALSE, FALSE);
-    }
-    else
-    {
-        kSetCursor(51, 18);
-        kPrintf("FAIL\n");
         while (1)
         {
             ;
         }
     }
+    kChangeKeyboardLED(FALSE, FALSE, FALSE);
 
     kPrintf("PIC Controller And Interrupt Initialize...........[    ]");
     kInitializePIC();
     kMaskPICInterrupt(0);
     kEnableInterrupt();
-    kSetCursor(51, 19);
-    kPrintf("PASS\n");
+    kPrintInitializationResult(TRUE);
+
+    kPrintf("HDD Initialize....................................[    ]");
+    kPrintInitializationResult(kInitializeHDD());
 
     kCreateTask(TASK_FLAGS_LOWEST | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM | TASK_FLAGS_IDLE,
                 0, 0, (QWORD) kIdleTask);
