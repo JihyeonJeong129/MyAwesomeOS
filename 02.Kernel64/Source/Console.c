@@ -6,9 +6,20 @@
 
 CONSOLEMANAGER gs_stConsoleManager = {0, };
 
+// Clear character cells using the default text color
+static void kClearConsoleCells(CHARACTER* pstCell, int iCount) {
+    int i;
+
+    for (i = 0; i < iCount; i++) {
+        pstCell[i].bCharacter = ' ';
+        pstCell[i].bAttribute = CONSOLE_DEFAULT_TEXT_COLOR;
+    }
+}
+
 // Initialize the console
 void kInitializeConsole(int iX, int iY) {
-    kMemSet( &gs_stConsoleManager, 0, sizeof(gs_stConsoleManager));
+    kClearConsoleCells((CHARACTER*)CONSOLE_VIDEOMEMORYADDRESS,
+            CONSOLE_SHELL_FIRST_ROW * CONSOLE_WIDTH);
     kSetCursor(iX, iY);
 }
 
@@ -50,7 +61,9 @@ void kPrintf(const char* pcFormatString, ...) {
 // \n, \t, and \r are handled in kConsolePrintString
 int kConsolePrintString(const char* pcBuffer) {
     CHARACTER* pstScreen = (CHARACTER*)CONSOLE_VIDEOMEMORYADDRESS;
-    
+    CHARACTER* pstFirstRow = pstScreen + CONSOLE_SHELL_FIRST_ROW * CONSOLE_WIDTH;
+    const int iLastRowOffset = (CONSOLE_HEIGHT - 1) * CONSOLE_WIDTH;
+
     int i;
     int iCurrentOffset;
     int iLength = kStrLen(pcBuffer);
@@ -76,16 +89,12 @@ int kConsolePrintString(const char* pcBuffer) {
                 break;
         }
 
-        // Handle scrolling if the offset exceeds the screen size
-        if (iCurrentOffset >= (CONSOLE_WIDTH * CONSOLE_SHELL_HEIGHT)) {
-            kMemCpy(pstScreen, 
-                pstScreen + CONSOLE_WIDTH, 
-                sizeof(CHARACTER) * CONSOLE_WIDTH * (CONSOLE_SHELL_HEIGHT - 1));
-            
-            kMemSet(pstScreen + CONSOLE_WIDTH * (CONSOLE_SHELL_HEIGHT - 1), 0,
-                sizeof(CHARACTER) * CONSOLE_WIDTH);
-            
-             iCurrentOffset = (CONSOLE_WIDTH * (CONSOLE_SHELL_HEIGHT - 1));
+        // Scroll the output area while keeping the interrupt row fixed
+        if (iCurrentOffset >= CONSOLE_HEIGHT * CONSOLE_WIDTH) {
+            kMemCpy(pstFirstRow, pstFirstRow + CONSOLE_WIDTH,
+                    sizeof(CHARACTER) * CONSOLE_WIDTH * (CONSOLE_SHELL_HEIGHT - 1));
+            kClearConsoleCells(pstScreen + iLastRowOffset, CONSOLE_WIDTH);
+            iCurrentOffset -= CONSOLE_WIDTH;
         }
     }
 
@@ -95,18 +104,13 @@ int kConsolePrintString(const char* pcBuffer) {
     return iCurrentOffset;
 }
 
-// Clear the console screen
+// Clear the console output area
 void kClearConsole(void) {
     CHARACTER* pstScreen = (CHARACTER*)CONSOLE_VIDEOMEMORYADDRESS;
-    int i;
 
-    for (i = 0; i < CONSOLE_WIDTH * CONSOLE_HEIGHT; i++) {
-        pstScreen[i].bCharacter = ' ';
-        pstScreen[i].bAttribute = CONSOLE_DEFAULT_TEXT_COLOR;
-    }
-
-    // Reset the current print offset and cursor position
-    kSetCursor(0, 0);
+    kClearConsoleCells(pstScreen + CONSOLE_SHELL_FIRST_ROW * CONSOLE_WIDTH,
+            CONSOLE_SHELL_HEIGHT * CONSOLE_WIDTH);
+    kSetCursor(0, CONSOLE_SHELL_FIRST_ROW);
 }
 
 // Implementation of getch function

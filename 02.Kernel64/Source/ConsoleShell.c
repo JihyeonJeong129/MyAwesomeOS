@@ -8,6 +8,7 @@
 #include "Task.h"
 #include "Synchronization.h"
 #include "DynamicMemory.h"
+#include "HardDisk.h"
 
 // Define the command table
 SHELLCOMMANDENTRY gs_vstCommandTable[] = {
@@ -32,6 +33,9 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] = {
     {"dynamicmeminfo", "Show Dynamic Memory Information", kShowDynamicMemoryInformation},
     {"testseqalloc", "Test Sequential Allocation & Free", kTestSequentialAllocation},
     {"testranalloc", "Test Random Allocation & Free", kTestRandomAllocation},
+    {"hddinfo", "Show HDD Information", kShowHDDInformation},
+    {"readsector", "Read HDD Sector, ex)readsector 0(LBA) 10(count)", kReadSector},
+    {"writesector", "write HDD Sector, ex)writesector 0(LBA) 10(count)", kWriteSector},
 };
 
 
@@ -55,9 +59,13 @@ void kStartConsoleShell(void) {
             if (iCommandBufferIndex > 0) {
                 iCommandBufferIndex--;
                 kGetCursor(&iCursorX, &iCursorY);
-                kSetCursor(iCursorX - 1, iCursorY);
-                kPrintf(" ");
-                kSetCursor(iCursorX - 1, iCursorY);
+                if (iCursorX == 0) {
+                    iCursorX = CONSOLE_WIDTH;
+                    iCursorY--;
+                }
+                iCursorX--;
+                kPrintStringXY(iCursorX, iCursorY, " ");
+                kSetCursor(iCursorX, iCursorY);
             }
         }
 
@@ -123,7 +131,10 @@ void kExecuteCommand(const char* pcCommandBuffer) {
         if ((iCommandLength == iSpaceIndex) &&
             (kMemCmp(gs_vstCommandTable[i].pcCommand, pcCommandBuffer, 
                 iSpaceIndex) == 0)) {
-            gs_vstCommandTable[i].pfFunction(pcCommandBuffer + iSpaceIndex + 1);
+            if (iSpaceIndex < iCommandBufferLength) {
+                iSpaceIndex++;
+            }
+            gs_vstCommandTable[i].pfFunction(pcCommandBuffer + iSpaceIndex);
             break;
         }
     }
@@ -208,7 +219,6 @@ static void kHelp(const char* pcParameter) {
 // Clear the console screen
 static void kClearShell(const char* pcParameter) {
     kClearConsole();
-    kSetCursor(0, 1);
 }
 
 // Show total RAM size
@@ -999,4 +1009,170 @@ static void kTestRandomAllocation(const char* pcParameterBuffer){
     for(i=0; i<1000; i++){
         kCreateTask(TASK_FLAGS_LOWEST | TASK_FLAGS_THREAD, 0, 0, (QWORD)kRandomAllocationTask);
     }
+}
+
+// Parse the starting LBA and sector count for a disk command
+static BOOL kGetHDDSectorParameters(const char* pcParameterBuffer, DWORD* pdwLBA,
+        int* piSectorCount) {
+    PARAMETERLIST stList;
+    char vcParameter[CONSOLESHELL_MAXCOMMANDBUFFERCOUNT];
+    QWORD vqwValue[2];
+    int i, j;
+    int iLength;
+
+    kInitializeParameter(&stList, pcParameterBuffer);
+    if (stList.iLength >= sizeof(vcParameter)) {
+        return FALSE;
+    }
+
+    for (i = 0; i < 2; i++) {
+        iLength = kGetNextParameter(&stList, vcParameter);
+        if ((iLength == 0) || (iLength > 9)) {
+            return FALSE;
+        }
+
+        for (j = 0; j < iLength; j++) {
+            if ((vcParameter[j] < '0') || (vcParameter[j] > '9')) {
+                return FALSE;
+            }
+        }
+
+        vqwValue[i] = kAToI(vcParameter, 10);
+    }
+
+    // Keep the entire request within the driver's 28-bit LBA range
+    if ((vqwValue[1] == 0) || (vqwValue[1] > HDD_MAXBULKSECTORCOUNT) ||
+        (vqwValue[0] + vqwValue[1] > 0x10000000)) {
+        return FALSE;
+    }
+
+    *pdwLBA = (DWORD)vqwValue[0];
+    *piSectorCount = (int)vqwValue[1];
+    return TRUE;
+}
+
+// Display sector data in hexadecimal, pausing every 256 bytes
+static void kPrintHDDSectorData(DWORD dwLBA, int iSectorCount, const char* pcBuffer) {
+    int i, j;
+    BYTE bData;
+
+    for (j = 0; j < iSectorCount; j++) {
+        for (i = 0; i < 512; i++) {
+            if (((j != 0) || (i != 0)) && ((i % 256) == 0)) {
+                kPrintf("\nPress any key to continue... ('q' is exit) : ");
+                if (kGetCh() == 'q') {
+                    kPrintf("\n");
+                    return;
+                }
+            }
+
+            if ((i % 16) == 0) {
+                kPrintf("\n[LBA:%d, Offset:%d]\t! ", (int)(dwLBA + j), i);
+            }
+
+            bData = (BYTE)pcBuffer[j * 512 + i];
+            if (bData < 16) {
+                kPrintf("0");
+            }
+            kPrintf("%X ", (QWORD)bData);
+        }
+    }
+    kPrintf("\n");
+}
+
+// Show the primary master HDD information
+static void kShowHDDInformation(const char* pcParameterBuffer) {
+    HDDINFORMATION stHDD;
+    char vcBuffer[100];
+
+    (void)pcParameterBuffer;
+
+    if (kReadHDDInformation(TRUE, TRUE, &stHDD) == FALSE) {
+        kPrintf("HDD Information Read Fail\n");
+        return;
+    }
+
+    kPrintf("============ Primary Master HDD Information ============\n");
+
+    kMemCpy(vcBuffer, stHDD.vwModelNumber, sizeof(stHDD.vwModelNumber));
+    vcBuffer[sizeof(stHDD.vwModelNumber)] = '\0';
+    kPrintf("Model Number:\t %s\n", vcBuffer);
+
+    kMemCpy(vcBuffer, stHDD.vwSerialNumber, sizeof(stHDD.vwSerialNumber));
+    vcBuffer[sizeof(stHDD.vwSerialNumber)] = '\0';
+    kPrintf("Serial Number:\t %s\n", vcBuffer);
+
+    kPrintf("Head Count:\t %d\n", stHDD.wNumberOfHead);
+    kPrintf("Cylinder Count:\t %d\n", stHDD.wNumberOfCylinder);
+    kPrintf("Sector Count:\t %d\n", stHDD.wNumberOfSectorPerCylinder);
+    kIToA(stHDD.dwTotalSectors, vcBuffer, 10);
+    kPrintf("Total Sector:\t %s Sector, %dMB\n", vcBuffer,
+            (int)(stHDD.dwTotalSectors / 2 / 1024));
+}
+
+// Read and display sectors from the requested LBA
+static void kReadSector(const char* pcParameterBuffer) {
+    DWORD dwLBA;
+    int iSectorCount;
+    char* pcBuffer;
+
+    if (kGetHDDSectorParameters(pcParameterBuffer, &dwLBA, &iSectorCount) == FALSE) {
+        kPrintf("ex) readsector 0(LBA) 10(count)\n");
+        return;
+    }
+
+    pcBuffer = kAllocateMemory(iSectorCount * 512);
+    if (pcBuffer == NULL) {
+        kPrintf("Allocation Fail\n");
+        return;
+    }
+
+    if (kReadHDDSector(TRUE, TRUE, dwLBA, iSectorCount, pcBuffer) == iSectorCount) {
+        kPrintf("LBA [%d], [%d] Sector Read Success~!!", (int)dwLBA, iSectorCount);
+        kPrintHDDSectorData(dwLBA, iSectorCount, pcBuffer);
+    }
+    else {
+        kPrintf("Read Fail\n");
+    }
+
+    kFreeMemory(pcBuffer);
+}
+
+// Write and display a test pattern from the requested LBA
+static void kWriteSector(const char* pcParameterBuffer) {
+    DWORD dwLBA;
+    int iSectorCount;
+    char* pcBuffer;
+    int i, j;
+    static DWORD s_dwWriteCount = 0;
+
+    if (kGetHDDSectorParameters(pcParameterBuffer, &dwLBA, &iSectorCount) == FALSE) {
+        kPrintf("ex) writesector 0(LBA) 10(count)\n");
+        return;
+    }
+
+    pcBuffer = kAllocateMemory(iSectorCount * 512);
+    if (pcBuffer == NULL) {
+        kPrintf("Allocation Fail\n");
+        return;
+    }
+
+    // Fill each sector with its LBA and the write count
+    s_dwWriteCount++;
+    for (j = 0; j < iSectorCount; j++) {
+        for (i = 0; i < 512; i += 8) {
+            ((DWORD*)(pcBuffer + j * 512 + i))[0] = dwLBA + j;
+            ((DWORD*)(pcBuffer + j * 512 + i))[1] = s_dwWriteCount;
+        }
+    }
+
+    if (kWriteHDDSector(TRUE, TRUE, dwLBA, iSectorCount, pcBuffer) == iSectorCount) {
+        kPrintf("LBA [%d], [%d] Sector Write Success~!!", (int)dwLBA, iSectorCount);
+        kPrintHDDSectorData(dwLBA, iSectorCount, pcBuffer);
+    }
+    else {
+        kPrintf("Write Fail\n");
+    }
+
+    kFreeMemory(pcBuffer);
 }

@@ -38,7 +38,8 @@
 // Console's width, height, and video memory address
 #define CONSOLE_WIDTH 80
 #define CONSOLE_HEIGHT 25
-#define CONSOLE_SHELL_HEIGHT (CONSOLE_HEIGHT - 1)
+#define CONSOLE_SHELL_FIRST_ROW 1
+#define CONSOLE_SHELL_HEIGHT (CONSOLE_HEIGHT - CONSOLE_SHELL_FIRST_ROW)
 #define CONSOLE_VIDEOMEMORYADDRESS 0XB8000
 
 // Video Controller's I/O port addresses

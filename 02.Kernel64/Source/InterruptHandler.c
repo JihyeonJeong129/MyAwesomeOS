@@ -60,13 +60,7 @@ void kKeyboardHandler(int iVectorNumber) {
     vcBuffer[8] = '0' + g_iKeyboardInterruptCount;
 
     g_iKeyboardInterruptCount = (g_iKeyboardInterruptCount + 1) % 10;
-
-    //kPrintString(0, 0, "=========================================");
-    //kPrintString(0, 1, "==Keyboard Interrupt Handler Execute~!!==");
-    //kPrintString(0, 2, "====Interrupt or Exception Occur~!!!=====");
-    //kPrintString(13, 3, vcBuffer);
-    //kPrintString(0, 4, "=========================================");
-    //kPrintString(0, 5, "                                        ");
+    kPrintStringXY(0, 0, vcBuffer);
 
     // Read the scan code from the keyboard controller and 
     // put it into the queue.
@@ -127,7 +121,7 @@ void kDeviceNotAvailableHandler(int iVectorNumber) {
 
     vcBuffer[8] = '0' + g_iFPUInterruptCount;
     g_iFPUInterruptCount = (g_iFPUInterruptCount + 1) % 10;
-    kPrintStringXY(0, 0, vcBuffer);
+    kPrintStringXY(20, 0, vcBuffer);
 
 
     kClearTS();
