@@ -9,6 +9,7 @@
 #include "Synchronization.h"
 #include "DynamicMemory.h"
 #include "HardDisk.h"
+#include "FileSystem.h"
 
 // Define the command table
 SHELLCOMMANDENTRY gs_vstCommandTable[] = {
@@ -36,6 +37,12 @@ SHELLCOMMANDENTRY gs_vstCommandTable[] = {
     {"hddinfo", "Show HDD Information", kShowHDDInformation},
     {"readsector", "Read HDD Sector, ex)readsector 0(LBA) 10(count)", kReadSector},
     {"writesector", "write HDD Sector, ex)writesector 0(LBA) 10(count)", kWriteSector},
+    {"mounthdd", "Mount HDD", kMountHDD},
+    {"formathdd", "Format HDD", kFormatHDD},
+    {"filesysteminfo", "Show File System Information", kShowFileSystemInformation},
+    {"createfile", "Create File, ex)createfile a.txt", kCreateFileInRootDirectory},
+    {"deletefile", "Delete File, ex)deletefile a.txt", kDeleteFileInRootDirectory},
+    {"dir", "Show Directory", kShowRootDirectory},
 };
 
 
@@ -1087,7 +1094,7 @@ static void kShowHDDInformation(const char* pcParameterBuffer) {
 
     (void)pcParameterBuffer;
 
-    if (kReadHDDInformation(TRUE, TRUE, &stHDD) == FALSE) {
+    if (kGetHDDInformation(&stHDD) == FALSE) {
         kPrintf("HDD Information Read Fail\n");
         return;
     }
@@ -1175,4 +1182,199 @@ static void kWriteSector(const char* pcParameterBuffer) {
     }
 
     kFreeMemory(pcBuffer);
+}
+
+// Mount the HDD file system.
+static void kMountHDD(const char* pcParameterBuffer) {
+    (void)pcParameterBuffer;
+
+    if (kMount() == FALSE) {
+        kPrintf("HDD Mount Fail\n");
+        return;
+    }
+
+    kPrintf("HDD Mount Success\n");
+}
+
+// Format the HDD with a new file system.
+static void kFormatHDD(const char* pcParameterBuffer) {
+    (void)pcParameterBuffer;
+
+    if (kFormat() == FALSE) {
+        kPrintf("HDD Format Fail\n");
+        return;
+    }
+
+    kPrintf("HDD Format Success\n");
+}
+
+// Display the file system information.
+static void kShowFileSystemInformation(const char* pcParameterBuffer) {
+    FILESYSTEMMANAGER stManager;
+
+    (void)pcParameterBuffer;
+
+    kGetFileSystemInformation(&stManager);
+
+    kPrintf("================== File System Information ==================\n");
+    kPrintf("Mounted:\t\t\t\t\t %d\n", stManager.bMounted);
+    kPrintf("Reserved Sector Count:\t\t\t %d Sector\n", (int)stManager.dwReservedSectorCount);
+    kPrintf("Cluster Link Table Start Address:\t %d Sector\n",
+            (int)stManager.dwClusterLinkAreaStartAddress);
+    kPrintf("Cluster Link Table Size:\t\t %d Sector\n", (int)stManager.dwClusterLinkAreaSize);
+    kPrintf("Data Area Start Address:\t\t %d Sector\n", (int)stManager.dwDataAreaStartAddress);
+    kPrintf("Total Cluster Count:\t\t\t %d Cluster\n", (int)stManager.dwTotalClusterCount);
+}
+
+// Create an empty file in the root directory.
+static void kCreateFileInRootDirectory(const char* pcParameterBuffer) {
+    PARAMETERLIST stList;
+    char vcFileName[CONSOLESHELL_MAXCOMMANDBUFFERCOUNT];
+    int iLength;
+    DWORD dwCluster;
+    DIRECTORYENTRY stEntry;
+    int iOffset;
+
+    kInitializeParameter(&stList, pcParameterBuffer);
+    iLength = kGetNextParameter(&stList, vcFileName);
+    if ((iLength == 0) || (iLength >= sizeof(stEntry.vcFileName))) {
+        kPrintf("Too Long or Too Short File Name\n");
+        return;
+    }
+
+    dwCluster = kFindFreeCluster();
+    if ((dwCluster == FILESYSTEM_LASTCLUSTER) ||
+        (kSetClusterLinkData(dwCluster, FILESYSTEM_LASTCLUSTER) == FALSE)) {
+        kPrintf("Cluster Allocation Fail\n");
+        return;
+    }
+
+    iOffset = kFindFreeDirectoryEntry();
+    if (iOffset == -1) {
+        kSetClusterLinkData(dwCluster, FILESYSTEM_FREECLUSTER);
+        kPrintf("Directory Entry is Full\n");
+        return;
+    }
+
+    kMemSet(&stEntry, 0, sizeof(stEntry));
+    kMemCpy(stEntry.vcFileName, vcFileName, iLength + 1);
+    stEntry.dwStartClusterIndex = dwCluster;
+
+    if (kSetDirectoryEntryData(iOffset, &stEntry) == FALSE) {
+        kSetClusterLinkData(dwCluster, FILESYSTEM_FREECLUSTER);
+        kPrintf("Directory Entry Set Fail\n");
+        return;
+    }
+
+    kPrintf("File Create Success\n");
+}
+
+// Delete a file from the root directory.
+static void kDeleteFileInRootDirectory(const char* pcParameterBuffer) {
+    PARAMETERLIST stList;
+    char vcFileName[CONSOLESHELL_MAXCOMMANDBUFFERCOUNT];
+    int iLength;
+    DIRECTORYENTRY stEntry;
+    int iOffset;
+
+    kInitializeParameter(&stList, pcParameterBuffer);
+    iLength = kGetNextParameter(&stList, vcFileName);
+    if ((iLength == 0) || (iLength >= sizeof(stEntry.vcFileName))) {
+        kPrintf("Too Long or Too Short File Name\n");
+        return;
+    }
+
+    iOffset = kFindDirectoryEntry(vcFileName, &stEntry);
+    if ((iOffset == -1) || (stEntry.vcFileName[iLength] != '\0')) {
+        kPrintf("File Not Found\n");
+        return;
+    }
+
+    if (kSetClusterLinkData(stEntry.dwStartClusterIndex, FILESYSTEM_FREECLUSTER) == FALSE) {
+        kPrintf("Cluster Free Fail\n");
+        return;
+    }
+
+    kMemSet(&stEntry, 0, sizeof(stEntry));
+    if (kSetDirectoryEntryData(iOffset, &stEntry) == FALSE) {
+        kPrintf("Root Directory Update Fail\n");
+        return;
+    }
+
+    kPrintf("File Delete Success\n");
+}
+
+// List the files in the root directory and display their totals.
+static void kShowRootDirectory(const char* pcParameterBuffer) {
+    FILESYSTEMMANAGER stManager;
+    BYTE* pbClusterBuffer;
+    DIRECTORYENTRY* pstEntry;
+    int i, iCount, iTotalCount;
+    char vcBuffer[80];
+    char vcTempValue[50];
+    DWORD dwTotalByte;
+
+    (void)pcParameterBuffer;
+
+    kGetFileSystemInformation(&stManager);
+    if (stManager.bMounted == FALSE) {
+        kPrintf("Root Directory Read Fail\n");
+        return;
+    }
+
+    pbClusterBuffer = kAllocateMemory(FILESYSTEM_CLUSTERSIZE);
+    if (pbClusterBuffer == NULL) {
+        kPrintf("Allocation Fail\n");
+        return;
+    }
+
+    if (kReadCluster(0, pbClusterBuffer) == FALSE) {
+        kFreeMemory(pbClusterBuffer);
+        kPrintf("Root Directory Read Fail\n");
+        return;
+    }
+
+    pstEntry = (DIRECTORYENTRY*)pbClusterBuffer;
+    iTotalCount = 0;
+    dwTotalByte = 0;
+    for (i = 0; i < FILESYSTEM_MAXDIRECTORYENTRYCOUNT; i++) {
+        if (pstEntry[i].dwStartClusterIndex == 0) {
+            continue;
+        }
+
+        iTotalCount++;
+        dwTotalByte += pstEntry[i].dwFileSize;
+    }
+
+    iCount = 0;
+    for (i = 0; i < FILESYSTEM_MAXDIRECTORYENTRYCOUNT; i++) {
+        if (pstEntry[i].dwStartClusterIndex == 0) {
+            continue;
+        }
+
+        kMemSet(vcBuffer, ' ', sizeof(vcBuffer));
+        kMemCpy(vcTempValue, pstEntry[i].vcFileName, sizeof(pstEntry[i].vcFileName));
+        vcTempValue[sizeof(pstEntry[i].vcFileName)] = '\0';
+        kMemCpy(vcBuffer, vcTempValue, kStrLen(vcTempValue));
+
+        kSPrintf(vcTempValue, "%d Byte", (int)pstEntry[i].dwFileSize);
+        kMemCpy(vcBuffer + 30, vcTempValue, kStrLen(vcTempValue));
+
+        kSPrintf(vcTempValue, "0x%X Cluster", (QWORD)pstEntry[i].dwStartClusterIndex);
+        kMemCpy(vcBuffer + 55, vcTempValue, kStrLen(vcTempValue) + 1);
+        kPrintf("    %s\n", vcBuffer);
+
+        iCount++;
+        if (((iCount % 20) == 0) && (iCount < iTotalCount)) {
+            kPrintf("Press any key to continue... ('q' is exit) : ");
+            if (kGetCh() == 'q') {
+                kPrintf("\n");
+                break;
+            }
+        }
+    }
+
+    kPrintf("\t Total File Count: %d\t Total File Size: %d Byte\n", iTotalCount,
+            (int)dwTotalByte);
+    kFreeMemory(pbClusterBuffer);
 }

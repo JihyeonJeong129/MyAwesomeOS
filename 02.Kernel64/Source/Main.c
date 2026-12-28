@@ -10,6 +10,7 @@
 #include "PIT.h"
 #include "DynamicMemory.h"
 #include "HardDisk.h"
+#include "FileSystem.h"
 
 void kPrintString(int iX, int iY, const char* pcString)
 {
@@ -90,6 +91,9 @@ void Main(void)
 
     kPrintf("HDD Initialize....................................[    ]");
     kPrintInitializationResult(kInitializeHDD());
+
+    kPrintf("File System Initialize............................[    ]");
+    kPrintInitializationResult(kInitializeFileSystem());
 
     kCreateTask(TASK_FLAGS_LOWEST | TASK_FLAGS_THREAD | TASK_FLAGS_SYSTEM | TASK_FLAGS_IDLE,
                 0, 0, (QWORD) kIdleTask);
